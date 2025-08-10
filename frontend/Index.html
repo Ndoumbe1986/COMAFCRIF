@@ -1,0 +1,1504 @@
+/client/package.json
+{
+  "name": "comafcrif-client",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "serve": "vue-cli-service serve",
+    "build": "vue-cli-service build",
+    "lint": "vue-cli-service lint"
+  },
+  "dependencies": {
+    "vue": "^3.3.0",
+    "vuex": "^4.1.0",
+    "vue-router": "^4.2.0",
+    "three": "^0.160.0",
+    "vue-i18n": "^9.2.0",
+    "axios": "^1.6.0",
+    "socket.io-client": "^4.7.0",
+    "@vueuse/core": "^10.0.0",
+    "gsap": "^3.12.0",
+    "dat.gui": "^0.7.9"
+  },
+  "devDependencies": {
+    "@vue/cli-plugin-babel": "~5.0.0",
+    "@vue/cli-plugin-typescript": "~5.0.0",
+    "@vue/cli-service": "~5.0.0",
+    "typescript": "~5.0.0",
+    "sass": "^1.69.0",
+    "sass-loader": "^13.3.0"
+  }
+}
+/client/src/main.ts
+import { createApp } from 'vue';
+import App from './App.vue';
+import router from './router';
+import store from './store';
+import i18n from './i18n';
+import { initThreeJS } from './services/three';
+
+const app = createApp(App);
+
+// Initialize core services
+app.use(router)
+   .use(store)
+   .use(i18n);
+
+// Global error handler
+app.config.errorHandler = (err, vm, info) => {
+  console.error('Global error:', err);
+  store.dispatch('error/handleError', { error: err, info });
+};
+
+// Initialize 3D environment
+initThreeJS();
+
+app.mount('#app');
+/client/src/services/three/index.ts
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass';
+
+class HolographicEnvironment {
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer;
+  private controls: OrbitControls;
+
+  constructor() {
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(
+      75,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      1000
+    );
+    
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true
+    });
+    
+    this.setupEnvironment();
+    this.setupPostProcessing();
+    this.setupControls();
+    this.addEventListeners();
+  }
+
+  private setupEnvironment(): void {
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1;
+    
+    // Add ambient light
+    const ambientLight = new THREE.AmbientLight(0x404040);
+    this.scene.add(ambientLight);
+
+    // Add directional light
+    const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+    directionalLight.position.set(1, 1, 1);
+    this.scene.add(directionalLight);
+
+    this.camera.position.z = 5;
+  }
+
+  private setupPostProcessing(): void {
+    this.composer = new EffectComposer(this.renderer);
+    
+    const renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(renderPass);
+
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      1.5, // strength
+      0.4, // radius
+      0.85 // threshold
+    );
+    this.composer.addPass(bloomPass);
+  }
+
+  private setupControls(): void {
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.05;
+    this.controls.maxDistance = 10;
+    this.controls.minDistance = 2;
+  }
+
+  private addEventListeners(): void {
+    window.addEventListener('resize', this.onWindowResize.bind(this));
+  }
+
+  private onWindowResize(): void {
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.composer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  public animate(): void {
+    requestAnimationFrame(this.animate.bind(this));
+    this.controls.update();
+    this.composer.render();
+  }
+
+  public getRenderer(): THREE.WebGLRenderer {
+    return this.renderer;
+  }
+
+  public getScene(): THREE.Scene {
+    return this.scene;
+  }
+
+  public getCamera(): THREE.PerspectiveCamera {
+    return this.camera;
+  }
+}
+
+let environment: HolographicEnvironment | null = null;
+
+export const initThreeJS = (): HolographicEnvironment => {
+  if (!environment) {
+    environment = new HolographicEnvironment();
+    environment.animate();
+  }
+  return environment;
+};
+
+export const getEnvironment = (): HolographicEnvironment | null => environment;
+/client/src/components/auth/LoginForm.vue
+<template>
+  <div class="login-container holographic">
+    <div class="login-form" ref="formContainer">
+      <h2>{{ $t('auth.welcome') }}</h2>
+      <form @submit.prevent="handleLogin">
+        <div class="form-group">
+          <input 
+            v-model="email" 
+            type="email" 
+            :placeholder="$t('auth.email')"
+            required
+            @focus="handleInputFocus"
+          />
+          <div class="holographic-line"></div>
+        </div>
+        
+        <div class="form-group">
+          <input 
+            v-model="password" 
+            type="password" 
+            :placeholder="$t('auth.password')"
+            required
+            @focus="handleInputFocus"
+          />
+          <div class="holographic-line"></div>
+        </div>
+
+        <div class="social-login">
+          <button 
+            v-for="provider in socialProviders" 
+            :key="provider.name"
+            @click="socialLogin(provider.name)"
+            :class="provider.name"
+          >
+            <i :class="provider.icon"></i>
+            {{ $t(`auth.loginWith${provider.name}`) }}
+          </button>
+        </div>
+
+        <button type="submit" class="submit-btn">
+          {{ $t('auth.login') }}
+        </button>
+      </form>
+    </div>
+  </div>
+</template>
+
+<script lang="ts">
+import { defineComponent, ref, onMounted } from 'vue';
+import { useStore } from 'vuex';
+import { useRouter } from 'vue-router';
+import { useI18n } from 'vue-i18n';
+import * as THREE from 'three';
+import { getEnvironment } from '@/services/three';
+
+export default defineComponent({
+  name: 'LoginForm',
+  
+  setup() {
+    const store = useStore();
+    const router = useRouter();
+    const { t } = useI18n();
+    
+    const email = ref('');
+    const password = ref('');
+    const formContainer = ref<HTMLElement | null>(null);
+
+    const socialProviders = [
+      { name: 'Google', icon: 'fab fa-google' },
+      { name: 'Facebook', icon: 'fab fa-facebook' },
+      { name: 'LinkedIn', icon: 'fab fa-linkedin' }
+    ];
+
+    const handleLogin = async () => {
+      try {
+        await store.dispatch('auth/login', {
+          email: email.value,
+          password: password.value
+        });
+        router.push('/dashboard');
+      } catch (error) {
+        store.dispatch('error/showError', {
+          message: t('auth.loginError'),
+          error
+        });
+      }
+    };
+
+    const socialLogin = async (provider: string) => {
+      try {
+        await store.dispatch('auth/socialLogin', provider);
+        router.push('/dashboard');
+      } catch (error) {
+        store.dispatch('error/showError', {
+          message: t('auth.socialLoginError'),
+          error
+        });
+      }
+    };
+
+    const handleInputFocus = (event: FocusEvent) => {
+      const target = event.target as HTMLElement;
+      createHolographicEffect(target);
+    };
+
+    const createHolographicEffect = (element: HTMLElement) => {
+      const env = getEnvironment();
+      if (!env || !formContainer.value) return;
+
+      const geometry = new THREE.BoxGeometry(1, 0.1, 0.1);
+      const material = new THREE.MeshPhongMaterial({
+        color: 0x00ff88,
+        transparent: true,
+        opacity: 0.3,
+        side: THREE.DoubleSide
+      });
+
+      const mesh = new THREE.Mesh(geometry, material);
+      env.getScene().add(mesh);
+
+      // Position the effect relative to the input
+      const rect = element.getBoundingClientRect();
+      const formRect = formContainer.value.getBoundingClientRect();
+      
+      mesh.position.x = (rect.left - formRect.left) / 100;
+      mesh.position.y = -(rect.top - formRect.top) / 100;
+      mesh.position.z = 0;
+    };
+
+    onMounted(() => {
+      // Initialize holographic effects
+      const env = getEnvironment();
+      if (env && formContainer.value) {
+        formContainer.value.appendChild(env.getRenderer().domElement);
+      }
+    });
+
+    return {
+      email,
+      password,
+      formContainer,
+      socialProviders,
+      handleLogin,
+      socialLogin,
+      handleInputFocus
+    };
+  }
+});
+</script>
+
+<style lang="scss" scoped>
+.login-container {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: linear-gradient(
+    45deg,
+    rgba(10, 10, 30, 0.9),
+    rgba(30, 10, 60, 0.9)
+  );
+
+  .login-form {
+    position: relative;
+    width: 400px;
+    padding: 2rem;
+    background: rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(10px);
+    border-radius: 15px;
+    box-shadow: 0 0 20px rgba(0, 255, 136, 0.2);
+
+    h2 {
+      color: #fff;
+      text-align: center;
+      margin-bottom: 2rem;
+      font-weight: 300;
+      letter-spacing: 2px;
+    }
+
+    .form-group {
+      position: relative;
+      margin-bottom: 1.5rem;
+
+      input {
+        width: 100%;
+        padding: 0.8rem;
+        background: rgba(255, 255, 255, 0.05);
+        border: none;
+        border-radius: 5px;
+        color: #fff;
+        font-size: 1rem;
+        transition: all 0.3s ease;
+
+        &:focus {
+          outline: none;
+          background: rgba(255, 255, 255, 0.1);
+          box-shadow: 0 0 15px rgba(0, 255, 136, 0.3);
+        }
+      }
+
+      .holographic-line {
+        position: absolute;
+        bottom: -2px;
+        left: 0;
+        width: 100%;
+        height: 2px;
+        background: linear-gradient(
+          90deg,
+          transparent,
+          rgba(0, 255, 136, 0.8),
+          transparent
+        );
+        transform-origin: left;
+        transform: scaleX(0);
+        transition: transform 0.3s ease;
+      }
+
+      input:focus + .holographic-line {
+        transform: scaleX(1);
+      }
+    }
+
+    .submit-btn {
+      width: 100%;
+      padding: 1rem;
+      background: linear-gradient(
+        45deg,
+        rgba(0, 255, 136, 0.8),
+        rgba(0, 196, 255, 0.8)
+      );
+      border: none;
+      border-radius: 5px;
+      color: #fff;
+      font-size: 1.1rem;
+      cursor: pointer;
+      transition: all 0.3s ease;
+
+      &:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(0, 255, 136, 0.4);
+      }
+    }
+  }
+}
+  </style>
+  /client/src/store/modules/auth.ts
+  import { Module } from 'vuex';
+import axios from 'axios';
+import { RootState } from '../types';
+
+interface AuthState {
+  token: string | null;
+  user: any | null;
+  isAuthenticated: boolean;
+}
+
+const auth: Module<AuthState, RootState> = {
+  namespaced: true,
+  
+  state: () => ({
+    token: localStorage.getItem('token'),
+    user: null,
+    isAuthenticated: false
+  }),
+
+  mutations: {
+    SET_TOKEN(state, token: string) {
+      state.token = token;
+      state.isAuthenticated = !!token;
+      localStorage.setItem('token', token);
+    },
+
+    SET_USER(state, user: any) {
+      state.user = user;
+    },
+
+    CLEAR_AUTH(state) {
+      state.token = null;
+      state.user = null;
+      state.isAuthenticated = false;
+      localStorage.removeItem('token');
+    }
+  },
+
+  actions: {
+    async login({ commit }, credentials) {
+      try {
+        const { data } = await axios.post('/api/auth/login', credentials);
+        commit('SET_TOKEN', data.token);
+        commit('SET_USER', data.user);
+        return data;
+      } catch (error) {
+        throw error;
+      }
+    },
+
+    async socialLogin({ commit }, provider: string) {
+      try {
+        const { data } = await axios.get(`/api/auth/${provider}`);
+        commit('SET_TOKEN', data.token);
+        commit('SET_USER', data.user);
+        return data;
+      } catch (error) {
+        throw error;
+      }
+    },
+
+    async logout({ commit }) {
+      try {
+        await axios.post('/api/auth/logout');
+        commit('CLEAR_AUTH');
+      } catch (error) {
+        throw error;
+      }
+    },
+
+    async refreshToken({ commit }) {
+      try {
+        const { data } = await axios.post('/api/auth/refresh');
+        commit('SET_TOKEN', data.token);
+        return data.token;
+      } catch (error) {
+        commit('CLEAR_AUTH');
+        throw error;
+      }
+    },
+
+    async checkAuth({ commit, state }) {
+      if (!state.token) return false;
+      
+      try {
+        const { data } = await axios.get('/api/auth/me');
+        commit('SET_USER', data);
+        return true;
+      } catch (error) {
+        commit('CLEAR_AUTH');
+        return false;
+      }
+    }
+  },
+
+  getters: {
+    isAuthenticated: state => state.isAuthenticated,
+    user: state => state.user,
+    token: state => state.token
+  }
+};
+
+export default auth;
+  /client/src/components/dashboard/NetworkVisualization.vue
+  <template>
+  <div class="network-container">
+    <canvas ref="networkCanvas" class="network-canvas"></canvas>
+    <div class="network-controls">
+      <div class="search-container">
+        <input 
+          v-model="searchQuery" 
+          @input="filterNodes"
+          :placeholder="$t('network.searchUsers')"
+        />
+      </div>
+      <div class="visualization-modes">
+        <button 
+          v-for="mode in visualizationModes" 
+          :key="mode.id"
+          @click="changeMode(mode.id)"
+          :class="{ active: currentMode === mode.id }"
+        >
+          {{ $t(mode.label) }}
+        </button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script lang="ts">
+import { defineComponent, ref, onMounted, onBeforeUnmount } from 'vue';
+import * as THREE from 'three';
+import { CSS3DRenderer, CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRenderer';
+import { ForceGraph3D } from '3d-force-graph';
+import { useStore } from 'vuex';
+
+interface NetworkNode {
+  id: string;
+  name: string;
+  group: string;
+  level: number;
+  connections: number;
+}
+
+interface NetworkLink {
+  source: string;
+  target: string;
+  strength: number;
+}
+
+export default defineComponent({
+  name: 'NetworkVisualization',
+
+  setup() {
+    const store = useStore();
+    const networkCanvas = ref<HTMLCanvasElement | null>(null);
+    const graph = ref<any>(null);
+    const searchQuery = ref('');
+    const currentMode = ref('sphere');
+
+    const visualizationModes = [
+      { id: 'sphere', label: 'network.modes.sphere' },
+      { id: 'grid', label: 'network.modes.grid' },
+      { id: 'cluster', label: 'network.modes.cluster' }
+    ];
+
+    let graphData = {
+      nodes: [] as NetworkNode[],
+      links: [] as NetworkLink[]
+    };
+
+    const initGraph = () => {
+      if (!networkCanvas.value) return;
+
+      graph.value = ForceGraph3D({
+        extraRenderers: [new CSS3DRenderer()]
+      })(networkCanvas.value)
+        .nodeColor(node => getNodeColor(node))
+        .nodeThreeObject(node => createCustomNode(node))
+        .linkDirectionalParticles(3)
+        .linkDirectionalParticleSpeed(d => d.strength * 0.001)
+        .linkWidth(link => (link.strength || 1) * 0.5)
+        .linkOpacity(0.4)
+        .onNodeClick(handleNodeClick)
+        .onNodeHover(handleNodeHover);
+
+      applyForceLayout();
+    };
+
+    const createCustomNode = (node: NetworkNode) => {
+      const nodeEl = document.createElement('div');
+      nodeEl.className = 'node-element';
+      nodeEl.style.width = '60px';
+      nodeEl.style.height = '60px';
+      nodeEl.style.borderRadius = '50%';
+      nodeEl.style.background = `radial-gradient(circle at 30% 30%, 
+        ${getNodeColor(node)}, 
+        rgba(0,0,0,0.5))`;
+      nodeEl.style.boxShadow = `0 0 20px ${getNodeColor(node)}`;
+
+      const label = document.createElement('div');
+      label.textContent = node.name;
+      label.style.color = '#fff';
+      label.style.fontSize = '12px';
+      label.style.position = 'absolute';
+      label.style.bottom = '-20px';
+      label.style.width = '100%';
+      label.style.textAlign = 'center';
+
+      nodeEl.appendChild(label);
+
+      return new CSS3DObject(nodeEl);
+    };
+
+    const getNodeColor = (node: NetworkNode) => {
+      const colors = {
+        user: '#00ff88',
+        company: '#0088ff',
+        group: '#ff0088'
+      };
+      return colors[node.group as keyof typeof colors] || '#ffffff';
+    };
+
+    const applyForceLayout = () => {
+      if (!graph.value) return;
+
+      switch (currentMode.value) {
+        case 'sphere':
+          applySphereLayout();
+          break;
+        case 'grid':
+          applyGridLayout();
+          break;
+        case 'cluster':
+          applyClusterLayout();
+          break;
+      }
+    };
+
+    const applySphereLayout = () => {
+      const radius = 300;
+      graph.value
+        .forceEngine('d3')
+        .d3Force('center', null)
+        .d3Force('charge', null)
+        .d3Force('collide', null)
+        .d3Force('radial',
+          d3.forceRadial(
+            (d: NetworkNode) => radius * (1 - d.level / 10)
+          ).strength(1)
+        );
+    };
+
+    const applyGridLayout = () => {
+      const spacing = 100;
+      graphData.nodes.forEach((node, idx) => {
+        const x = (idx % 5) * spacing - (2 * spacing);
+        const y = Math.floor(idx / 5) * spacing - (2 * spacing);
+        const z = node.level * 50;
+        
+        Object.assign(node, { fx: x, fy: y, fz: z });
+      });
+    };
+
+    const applyClusterLayout = () => {
+      graph.value
+        .forceEngine('d3')
+        .d3Force('charge', d3.forceManyBody().strength(-100))
+        .d3Force('center', d3.forceCenter())
+        .d3Force('cluster', forceCluster()
+          .centers((d: NetworkNode) => groupCenters[d.group])
+          .strength(0.5)
+        );
+    };
+
+    const handleNodeClick = async (node: NetworkNode) => {
+      try {
+        const userData = await store.dispatch('network/fetchUserDetails', node.id);
+        store.commit('ui/openUserModal', userData);
+      } catch (error) {
+        console.error('Error fetching user details:', error);
+      }
+    };
+
+    const handleNodeHover = (node: NetworkNode | null) => {
+      if (!graph.value) return;
+      
+      graph.value.nodeThreeObject(n => {
+        const isHovered = node && n.id === node.id;
+        return createCustomNode(n, isHovered);
+      });
+    };
+
+    const filterNodes = () => {
+      if (!graph.value) return;
+
+      const filteredData = {
+        nodes: graphData.nodes.filter(node => 
+          node.name.toLowerCase().includes(searchQuery.value.toLowerCase())
+        ),
+        links: graphData.links.filter(link => 
+          filteredData.nodes.find(n => n.id === link.source) &&
+          filteredData.nodes.find(n => n.id === link.target)
+        )
+      };
+
+      graph.value.graphData(filteredData);
+    };
+
+    const changeMode = (mode: string) => {
+      currentMode.value = mode;
+      applyForceLayout();
+    };
+
+    onMounted(async () => {
+      try {
+        graphData = await store.dispatch('network/fetchNetworkData');
+        initGraph();
+        graph.value.graphData(graphData);
+      } catch (error) {
+        console.error('Error initializing network:', error);
+      }
+    });
+
+    onBeforeUnmount(() => {
+      if (graph.value) {
+        graph.value._destructor();
+      }
+    });
+
+    return {
+      networkCanvas,
+      searchQuery,
+      visualizationModes,
+      currentMode,
+      filterNodes,
+      changeMode
+    };
+  }
+});
+</script>
+
+<style lang="scss" scoped>
+.network-container {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  background: linear-gradient(
+    to bottom,
+    rgba(10, 10, 30, 0.95),
+    rgba(30, 10, 60, 0.95)
+  );
+
+  .network-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .network-controls {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    z-index: 100;
+    
+    .search-container {
+      margin-bottom: 1rem;
+      
+      input {
+        padding: 0.8rem;
+        width: 250px;
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(0, 255, 136, 0.3);
+        border-radius: 5px;
+        color: #fff;
+        
+        &:focus {
+          outline: none;
+          border-color: rgba(0, 255, 136, 0.8);
+          box-shadow: 0 0 15px rgba(0, 255, 136, 0.2);
+        }
+      }
+    }
+
+    .visualization-modes {
+      display: flex;
+      gap: 1rem;
+
+      button {
+        padding: 0.5rem 1rem;
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(0, 255, 136, 0.3);
+        border-radius: 5px;
+        color: #fff;
+        cursor: pointer;
+        transition: all 0.3s ease;
+
+        &:hover {
+          background: rgba(0, 255, 136, 0.2);
+        }
+
+        &.active {
+          background: rgba(0, 255, 136, 0.3);
+          border-color: rgba(0, 255, 136, 0.8);
+        }
+      }
+    }
+  }
+}
+
+.node-element {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: all 0.3s ease;
+
+  &:hover {
+    transform: scale(1.2);
+  }
+}
+</style>
+/client/src/store/modules/network.ts
+  import { Module } from 'vuex';
+import axios from 'axios';
+import { RootState } from '../types';
+
+interface NetworkState {
+  nodes: any[];
+  links: any[];
+  selectedNode: any | null;
+  loading: boolean;
+  error: string | null;
+}
+
+const network: Module<NetworkState, RootState> = {
+  namespaced: true,
+
+  state: () => ({
+    nodes: [],
+    links: [],
+    selectedNode: null,
+    loading: false,
+    error: null
+  }),
+
+  mutations: {
+    SET_NETWORK_DATA(state, { nodes, links }) {
+      state.nodes = nodes;
+      state.links = links;
+    },
+
+    SET_SELECTED_NODE(state, node) {
+      state.selectedNode = node;
+    },
+
+    SET_LOADING(state, loading) {
+      state.loading = loading;
+    },
+
+    SET_ERROR(state, error) {
+      state.error = error;
+    }
+  },
+
+  actions: {
+    async fetchNetworkData({ commit }) {
+      commit('SET_LOADING', true);
+      try {
+        const { data } = await axios.get('/api/network/graph');
+        commit('SET_NETWORK_DATA', data);
+        return data;
+      } catch (error) {
+        commit('SET_ERROR', 'Failed to fetch network data');
+        throw error;
+      } finally {
+        commit('SET_LOADING', false);
+      }
+    },
+
+    async fetchUserDetails({ commit }, userId) {
+      try {
+        const { data } = await axios.get(`/api/users/${userId}`);
+        commit('SET_SELECTED_NODE', data);
+        return data;
+      } catch (error) {
+        commit('SET_ERROR', 'Failed to fetch user details');
+        throw error;
+      }
+    },
+
+    async updateNodePosition({ commit }, { nodeId, position }) {
+      try {
+        await axios.patch(`/api/network/nodes/${nodeId}/position`, position);
+      } catch (error) {
+        commit('SET_ERROR', 'Failed to update node position');
+        throw error;
+      }
+    },
+
+    async createConnection({ commit, dispatch }, { sourceId, targetId }) {
+      try {
+        const { data } = await axios.post('/api/network/connections', {
+          sourceId,
+          targetId
+        });
+        await dispatch('fetchNetworkData');
+        return data;
+      } catch (error) {
+        commit('SET_ERROR', 'Failed to create connection');
+        throw error;
+      }
+    }
+  },
+
+  getters: {
+    getNodeById: state => (id: string) => {
+      return state.nodes.find(node => node.id === id);
+    },
+
+    getConnectionsByNodeId: state => (id: string) => {
+      return state.links.filter(link => 
+        link.source === id || link.target === id
+      );
+    },
+
+    getNetworkStats: state => {
+      return {
+        totalNodes: state.nodes.length,
+        totalConnections: state.links.length,
+        averageConnections: state.links.length / state.nodes.length
+      };
+    }
+  }
+};
+
+export default network;
+  /client/src/components/composer/PostComposer.vue
+  <template>
+  <div class="composer-container">
+    <div class="composer-type-selector">
+      <button 
+        :class="{ active: composerType === 'auto' }"
+        @click="setComposerType('auto')"
+        :disabled="!canUseAutoComposer"
+      >
+        {{ $t('composer.automatic') }}
+      </button>
+      <button 
+        :class="{ active: composerType === 'manual' }"
+        @click="setComposerType('manual')"
+      >
+        {{ $t('composer.manual') }}
+      </button>
+    </div>
+
+    <div class="composer-main" :class="composerType">
+      <div v-if="composerType === 'auto'" class="auto-composer">
+        <div class="ai-suggestions" v-if="aiSuggestions.length">
+          <h3>{{ $t('composer.aiSuggestions') }}</h3>
+          <div class="suggestion-chips">
+            <div 
+              v-for="(suggestion, index) in aiSuggestions"
+              :key="index"
+              class="suggestion-chip"
+              @click="applySuggestion(suggestion)"
+            >
+              {{ suggestion }}
+              <div class="hologram-effect"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="topic-input">
+          <input 
+            v-model="topic"
+            @input="generateAIContent"
+            :placeholder="$t('composer.enterTopic')"
+          />
+        </div>
+
+        <div class="generated-content" v-if="generatedContent">
+          <div class="content-preview" v-html="formattedContent"></div>
+          <div class="action-buttons">
+            <button @click="regenerateContent">
+              {{ $t('composer.regenerate') }}
+            </button>
+            <button @click="schedulePost">
+              {{ $t('composer.schedule') }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div v-else class="manual-composer">
+        <div class="rich-editor" ref="editor">
+          <div class="toolbar">
+            <button v-for="tool in editorTools" 
+                    :key="tool.command"
+                    @click="executeCommand(tool.command)"
+                    :class="{ active: tool.isActive }"
+            >
+              <i :class="tool.icon"></i>
+            </button>
+          </div>
+
+          <div 
+            class="content-editable" 
+            contenteditable="true"
+            ref="contentEditable"
+            @input="handleInput"
+            @paste="handlePaste"
+          ></div>
+
+          <div class="media-attachments">
+            <div 
+              v-for="(media, index) in attachedMedia"
+              :key="index"
+              class="media-preview"
+            >
+              <img v-if="media.type.includes('image')" :src="media.url" />
+              <video v-else-if="media.type.includes('video')" :src="media.url" controls></video>
+              <button @click="removeMedia(index)" class="remove-media">×</button>
+            </div>
+            <button @click="triggerMediaUpload" class="add-media">
+              <i class="fas fa-plus"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="post-settings">
+        <h3>{{ $t('composer.postSettings') }}</h3>
+        
+        <div class="social-networks">
+          <div 
+            v-for="network in socialNetworks"
+            :key="network.id"
+            class="network-toggle"
+          >
+            <input 
+              type="checkbox"
+              v-model="network.enabled"
+              :id="network.id"
+            />
+            <label :for="network.id">
+              <i :class="network.icon"></i>
+              {{ network.name }}
+            </label>
+          </div>
+        </div>
+
+        <div class="schedule-picker" v-if="showSchedulePicker">
+          <h4>{{ $t('composer.schedule') }}</h4>
+          <div class="datetime-picker">
+            <input 
+              type="datetime-local"
+              v-model="scheduleDateTime"
+              :min="minDateTime"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer-actions">
+      <button 
+        class="preview-button"
+        @click="togglePreview"
+      >
+        {{ $t('composer.preview') }}
+      </button>
+      <button 
+        class="publish-button"
+        @click="publishPost"
+        :disabled="!canPublish"
+      >
+        {{ $t('composer.publish') }}
+      </button>
+    </div>
+
+    <!-- Preview Modal -->
+    <modal-preview
+      v-if="showPreview"
+      :content="getPreviewContent"
+      :media="attachedMedia"
+      @close="showPreview = false"
+    />
+  </div>
+</template>
+
+<script lang="ts">
+import { defineComponent, ref, computed, onMounted } from 'vue';
+import { useStore } from 'vuex';
+import { useI18n } from 'vue-i18n';
+import ModalPreview from './ModalPreview.vue';
+import { generateAIContent } from '@/services/ai';
+import { uploadMedia } from '@/services/media';
+
+export default defineComponent({
+  name: 'PostComposer',
+  
+  components: {
+    ModalPreview
+  },
+
+  setup() {
+    const store = useStore();
+    const { t } = useI18n();
+    
+    const composerType = ref('manual');
+    const topic = ref('');
+    const generatedContent = ref('');
+    const aiSuggestions = ref<string[]>([]);
+    const contentEditable = ref<HTMLElement | null>(null);
+    const attachedMedia = ref<any[]>([]);
+    const showPreview = ref(false);
+    const scheduleDateTime = ref('');
+    const showSchedulePicker = ref(false);
+
+    const socialNetworks = ref([
+      { id: 'facebook', name: 'Facebook', icon: 'fab fa-facebook', enabled: true },
+      { id: 'twitter', name: 'Twitter', icon: 'fab fa-twitter', enabled: true },
+      { id: 'linkedin', name: 'LinkedIn', icon: 'fab fa-linkedin', enabled: true },
+      { id: 'instagram', name: 'Instagram', icon: 'fab fa-instagram', enabled: true }
+    ]);
+
+    const editorTools = [
+      { command: 'bold', icon: 'fas fa-bold' },
+      { command: 'italic', icon: 'fas fa-italic' },
+      { command: 'underline', icon: 'fas fa-underline' },
+      { command: 'createLink', icon: 'fas fa-link' },
+      { command: 'insertImage', icon: 'fas fa-image' }
+    ];
+
+    const canUseAutoComposer = computed(() => {
+      return store.getters['user/canUseAutoComposer'];
+    });
+
+    const canPublish = computed(() => {
+      if (composerType.value === 'auto') {
+        return !!generatedContent.value;
+      }
+      return contentEditable.value?.textContent?.trim().length > 0;
+    });
+
+    const getPreviewContent = computed(() => {
+      return composerType.value === 'auto' 
+        ? generatedContent.value 
+        : contentEditable.value?.innerHTML;
+    });
+
+    const setComposerType = (type: string) => {
+      composerType.value = type;
+      clearContent();
+    };
+
+    const generateAIContent = async () => {
+      if (!topic.value) return;
+      
+      try {
+        const response = await generateAIContent(topic.value);
+        generatedContent.value = response.content;
+        aiSuggestions.value = response.suggestions;
+      } catch (error) {
+        store.dispatch('error/showError', {
+          message: t('composer.aiError'),
+          error
+        });
+      }
+    };
+
+    const applySuggestion = (suggestion: string) => {
+      topic.value = suggestion;
+      generateAIContent();
+    };
+
+    const executeCommand = (command: string) => {
+      document.execCommand(command, false);
+    };
+
+    const handleInput = () => {
+      // Handle content changes
+    };
+
+    const handlePaste = (e: ClipboardEvent) => {
+      e.preventDefault();
+      const text = e.clipboardData?.getData('text/plain');
+      document.execCommand('insertText', false, text);
+    };
+
+    const triggerMediaUpload = async () => {
+      try {
+        const media = await uploadMedia();
+        attachedMedia.value.push(media);
+      } catch (error) {
+        store.dispatch('error/showError', {
+          message: t('composer.mediaUploadError'),
+          error
+        });
+      }
+    };
+
+    const removeMedia = (index: number) => {
+      attachedMedia.value.splice(index, 1);
+    };
+
+    const publishPost = async () => {
+      try {
+        const post = {
+          content: getPreviewContent.value,
+          media: attachedMedia.value,
+          schedule: scheduleDateTime.value,
+          networks: socialNetworks.value
+            .filter(n => n.enabled)
+            .map(n => n.id)
+        };
+
+        await store.dispatch('posts/createPost', post);
+        clearContent();
+        store.dispatch('success/show', t('composer.postSuccess'));
+      } catch (error) {
+        store.dispatch('error/showError', {
+          message: t('composer.publishError'),
+          error
+        });
+      }
+    };
+
+    const clearContent = () => {
+      topic.value = '';
+      generatedContent.value = '';
+      if (contentEditable.value) {
+        contentEditable.value.innerHTML = '';
+      }
+      attachedMedia.value = [];
+      scheduleDateTime.value = '';
+    };
+
+    onMounted(() => {
+      // Initialize editor if needed
+    });
+
+    return {
+      composerType,
+      topic,
+      generatedContent,
+      aiSuggestions,
+      contentEditable,
+      attachedMedia,
+      showPreview,
+      scheduleDateTime,
+      showSchedulePicker,
+      socialNetworks,
+      editorTools,
+      canUseAutoComposer,
+      canPublish,
+      getPreviewContent,
+      setComposerType,
+      generateAIContent,
+      applySuggestion,
+      executeCommand,
+      handleInput,
+      handlePaste,
+      triggerMediaUpload,
+      removeMedia,
+      publishPost
+    };
+  }
+});
+</script>
+
+<style lang="scss" scoped>
+.composer-container {
+  background: rgba(20, 20, 40, 0.95);
+  border-radius: 15px;
+  padding: 2rem;
+  margin: 2rem;
+  box-shadow: 0 0 30px rgba(0, 255, 136, 0.1);
+
+  .composer-type-selector {
+    display: flex;
+    gap: 1rem;
+    margin-bottom: 2rem;
+
+    button {
+      flex: 1;
+      padding: 1rem;
+      border: 1px solid rgba(0, 255, 136, 0.3);
+      background: transparent;
+      color: #fff;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+
+      &.active {
+        background: rgba(0, 255, 136, 0.2);
+        border-color: rgba(0, 255, 136, 0.8);
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+    }
+  }
+
+  .composer-main {
+    min-height: 300px;
+    margin-bottom: 2rem;
+
+    .rich-editor {
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 8px;
+      overflow: hidden;
+
+      .toolbar {
+        padding: 0.5rem;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        display: flex;
+        gap: 0.5rem;
+
+        button {
+          padding: 0.5rem;
+          background: transparent;
+          border: none;
+          color: #fff;
+          cursor: pointer;
+          border-radius: 4px;
+
+          &:hover {
+            background: rgba(255, 255, 255, 0.1);
+          }
+
+          &.active {
+            background: rgba(0, 255, 136, 0.2);
+          }
+        }
+      }
+
+      .content-editable {
+        min-height: 200px;
+        padding: 1rem;
+        color: #fff;
+        outline: none;
+
+        &:focus {
+          background: rgba(255, 255, 255, 0.02);
+        }
+      }
+    }
+  }
+
+  .post-settings {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 8px;
+    padding: 1rem;
+    margin-top: 2rem;
+
+    .social-networks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-top: 1rem;
+
+      .network-toggle {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+
+        label {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          color: #fff;
+          cursor: pointer;
+        }
+      }
+    }
+  }
+
+  .composer-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 1rem;
+    margin-top: 2rem;
+
+    button {
+      padding: 0.8rem 2rem;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+
+      &.preview-button {
+        background: transparent;
+        border: 1px solid rgba(0, 255, 136, 0.3);
+        color: #fff;
+
+        &:hover {
+          background: rgba(0, 255, 136, 0.1);
+        }
+      }
+
+      &.publish-button {
+        background: linear-gradient(
+          45deg,
+          rgba(0, 255, 136, 0.8),
+          rgba(0, 196, 255, 0.8)
+        );
+        border: none;
+        color: #fff;
+
+        &:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 5px 15px rgba(0, 255, 136, 0.3);
+        }
+
+        &:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
+          transform: none;
+          box-shadow: none;
+        }
+      }
+    }
+  }
+}
+  </style>
+  /client/src/services/ai.ts
+  import axios from 'axios';
+import { useStore } from 'vuex';
+
+interface AIResponse {
+  content: string;
+  suggestions: string[];
+  metadata: {
+    keywords: string[];
+    sentiment: string;
+    engagement_score: number;
+  };
+}
+
+export const generateAIContent = async (topic: string): Promise<AIResponse> => {
+  const store = useStore();
+  
+  try {
+    const { data } = await axios.post('/api/ai/generate', {
+      topic,
+      language: store.state.app.currentLanguage,
+      tone: 'professional',
+      length: 'medium',
+      format: 'social'
+    });
+
+    return data;
+  } catch (error) {
+    console.error('AI Generation Error:', error);
+    throw new Error('Failed to generate AI content');
+  }
+};
+
+export const generateHashtags = async (content: string): Promise<string[]> => {
+  try {
+    const { data } = await axios.post('/api/ai/hashtags', { content });
+    return data.hashtags;
+  } catch (error) {
+    console.error('Hashtag Generation Error:', error);
+    throw new Error('Failed to generate hashtags');
+  }
+};
+
+export const optimizeContent = async (content: string, platform: string): Promise<string> => {
+  try {
+    const { data } = await axios.post('/api/ai/optimize', {
+      content,
+      platform
+    });
+    return data.optimizedContent;
+  } catch (error) {
+    console.error('Content Optimization Error:', error);
+    throw new Error('Failed to optimize content');
+  }
+};
